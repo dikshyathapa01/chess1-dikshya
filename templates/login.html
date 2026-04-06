@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login | Chess</title>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="auth-page">
+    <main class="auth-card">
+        <h1 class="game-title">Chess<span class="dot">.</span></h1>
+        <h2 class="auth-title">Welcome Back</h2>
+        <p class="auth-subtitle">Login to continue to the game board.</p>
+
+        <form id="loginForm" class="auth-form">
+            <input id="loginEmail" type="email" placeholder="Email" required>
+            <input id="loginPassword" type="password" placeholder="Password" required>
+            <button type="submit" class="btn primary-btn">Login</button>
+        </form>
+
+        <p class="auth-switch"><a href="/forgot-password.html">Forgot password?</a></p>
+
+        <p id="authMessage" class="auth-message"></p>
+        <p class="auth-switch">No account? <a href="/register.html">Create one</a></p>
+    </main>
+
+    <script src="/static/auth.js"></script>
+</body>
+</html>
