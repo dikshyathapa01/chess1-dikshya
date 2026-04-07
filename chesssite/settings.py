@@ -52,6 +52,9 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "chessapp",
+    "rest_framework",
+    "drf_spectacular",
+    "drf_yasg",
 ]
 
 MIDDLEWARE = [
@@ -83,6 +86,18 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "chesssite.wsgi.application"
 
+REST_FRAMEWORK = {
+    'DEFAULT_PERMISSION_CLASSES': [
+        'rest_framework.permissions.AllowAny',
+    ],
+    'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+}
+
+SPECTACULAR_SETTINGS = {
+    'TITLE': 'Chess API',
+    'DESCRIPTION': 'API documentation for the Chess application',
+    'VERSION': '1.0.0',
+}
 database_url = os.getenv("DATABASE_URL", "").strip()
 if database_url:
     DATABASES = {"default": _database_config_from_url(database_url)}

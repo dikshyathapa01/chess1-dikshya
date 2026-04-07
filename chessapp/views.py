@@ -9,11 +9,89 @@ from django.shortcuts import render
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from django.views.decorators.csrf import csrf_exempt
-from django.views.decorators.http import require_GET, require_POST
+from drf_spectacular.utils import extend_schema
+from rest_framework import serializers
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
 
 from .game import ChessGame
 
 games: dict[int, ChessGame] = {}
+
+
+class ErrorSerializer(serializers.Serializer):
+    error = serializers.CharField()
+
+
+class MessageSerializer(serializers.Serializer):
+    message = serializers.CharField()
+
+
+class UserSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+    email = serializers.EmailField()
+
+
+class RegisterRequestSerializer(serializers.Serializer):
+    username = serializers.CharField()
+    email = serializers.EmailField()
+    password = serializers.CharField()
+
+
+class RegisterResponseSerializer(serializers.Serializer):
+    message = serializers.CharField()
+    user = UserSerializer()
+
+
+class LoginRequestSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    password = serializers.CharField()
+
+
+class LoginResponseSerializer(serializers.Serializer):
+    message = serializers.CharField()
+    token = serializers.CharField()
+    user = UserSerializer()
+
+
+class ForgotPasswordRequestSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+
+class ForgotPasswordResponseSerializer(serializers.Serializer):
+    message = serializers.CharField()
+    reset_link = serializers.CharField(required=False)
+
+
+class ResetPasswordRequestSerializer(serializers.Serializer):
+    uid = serializers.CharField()
+    token = serializers.CharField()
+    new_password = serializers.CharField()
+
+
+class MoveRequestSerializer(serializers.Serializer):
+    from_square = serializers.CharField(source="from")
+    to = serializers.CharField()
+    promotion = serializers.CharField(required=False)
+
+
+class GameStateResponseSerializer(serializers.Serializer):
+    board = serializers.ListField(child=serializers.CharField(), required=False)
+    turn = serializers.CharField(required=False)
+    selectedSquare = serializers.CharField(required=False, allow_null=True)
+    validMoves = serializers.ListField(child=serializers.CharField(), required=False)
+    status = serializers.CharField(required=False)
+    isCheck = serializers.BooleanField(required=False)
+    isCheckmate = serializers.BooleanField(required=False)
+    isStalemate = serializers.BooleanField(required=False)
+
+
+class MoveResponseSerializer(serializers.Serializer):
+    success = serializers.BooleanField()
+    error = serializers.CharField(required=False)
+    state = GameStateResponseSerializer(required=False)
 
 
 def api_login_required(view_func):
@@ -51,6 +129,8 @@ def chess_page(request: HttpRequest):
 
 
 def _parse_json(request: HttpRequest) -> dict:
+    if hasattr(request, "data") and isinstance(request.data, dict):
+        return dict(request.data)
     try:
         return json.loads(request.body.decode("utf-8")) if request.body else {}
     except json.JSONDecodeError:
@@ -58,7 +138,13 @@ def _parse_json(request: HttpRequest) -> dict:
 
 
 @csrf_exempt
-@require_POST
+@extend_schema(
+    tags=["Auth"],
+    request=RegisterRequestSerializer,
+    responses={200: RegisterResponseSerializer, 400: ErrorSerializer},
+)
+@api_view(["POST"])
+@permission_classes([AllowAny])
 def register_user(request: HttpRequest):
     data = _parse_json(request)
     username = (data.get("username") or "").strip()
@@ -66,10 +152,10 @@ def register_user(request: HttpRequest):
     password = data.get("password") or ""
 
     if not username or not email or not password:
-        return JsonResponse({"error": "username, email, and password are required"}, status=400)
+        return Response({"error": "username, email, and password are required"}, status=400)
 
     if User.objects.filter(email=email).exists():
-        return JsonResponse({"error": "Email already exists"}, status=400)
+        return Response({"error": "Email already exists"}, status=400)
 
     auth_username = email
     user = User.objects.create_user(
@@ -79,7 +165,7 @@ def register_user(request: HttpRequest):
         first_name=username,
     )
 
-    return JsonResponse(
+    return Response(
         {
             "message": "Registration successful",
             "user": {"id": user.id, "name": user.first_name or user.username, "email": user.email},
@@ -88,24 +174,30 @@ def register_user(request: HttpRequest):
 
 
 @csrf_exempt
-@require_POST
+@extend_schema(
+    tags=["Auth"],
+    request=LoginRequestSerializer,
+    responses={200: LoginResponseSerializer, 400: ErrorSerializer, 401: ErrorSerializer},
+)
+@api_view(["POST"])
+@permission_classes([AllowAny])
 def login_user(request: HttpRequest):
     data = _parse_json(request)
     email = (data.get("email") or "").strip().lower()
     password = data.get("password") or ""
 
     if not email or not password:
-        return JsonResponse({"error": "Email and password are required"}, status=400)
+        return Response({"error": "Email and password are required"}, status=400)
 
     user_obj = User.objects.filter(email__iexact=email).first()
     auth_username = user_obj.username if user_obj else email
     user = authenticate(request, username=auth_username, password=password)
 
     if not user:
-        return JsonResponse({"error": "Invalid credentials"}, status=401)
+        return Response({"error": "Invalid credentials"}, status=401)
 
     login(request, user)
-    return JsonResponse(
+    return Response(
         {
             "message": "Login successful",
             "token": "session",
@@ -115,27 +207,39 @@ def login_user(request: HttpRequest):
 
 
 @csrf_exempt
-@require_POST
+@extend_schema(
+    tags=["Auth"],
+    request=ForgotPasswordRequestSerializer,
+    responses={200: ForgotPasswordResponseSerializer, 400: ErrorSerializer},
+)
+@api_view(["POST"])
+@permission_classes([AllowAny])
 def forgot_password(request: HttpRequest):
     data = _parse_json(request)
     email = (data.get("email") or "").strip().lower()
 
     if not email:
-        return JsonResponse({"error": "Email is required"}, status=400)
+        return Response({"error": "Email is required"}, status=400)
 
     user = User.objects.filter(email=email).first()
     if user:
         uid = urlsafe_base64_encode(force_bytes(user.pk))
         token = default_token_generator.make_token(user)
         reset_link = f"/reset-password.html?uid={uid}&token={token}"
-        return JsonResponse({"message": "Reset link generated", "reset_link": reset_link})
+        return Response({"message": "Reset link generated", "reset_link": reset_link})
 
     # Keep response generic to avoid leaking which emails are registered.
-    return JsonResponse({"message": "If that email exists, a reset link has been generated"})
+    return Response({"message": "If that email exists, a reset link has been generated"})
 
 
 @csrf_exempt
-@require_POST
+@extend_schema(
+    tags=["Auth"],
+    request=ResetPasswordRequestSerializer,
+    responses={200: MessageSerializer, 400: ErrorSerializer},
+)
+@api_view(["POST"])
+@permission_classes([AllowAny])
 def reset_password(request: HttpRequest):
     data = _parse_json(request)
     uid = data.get("uid")
@@ -143,34 +247,36 @@ def reset_password(request: HttpRequest):
     new_password = data.get("new_password") or ""
 
     if not uid or not token or not new_password:
-        return JsonResponse({"error": "uid, token, new_password are required"}, status=400)
+        return Response({"error": "uid, token, new_password are required"}, status=400)
 
     try:
         user_id = force_str(urlsafe_base64_decode(uid))
         user = User.objects.get(pk=user_id)
     except Exception:
-        return JsonResponse({"error": "Invalid reset link"}, status=400)
+        return Response({"error": "Invalid reset link"}, status=400)
 
     if not default_token_generator.check_token(user, token):
-        return JsonResponse({"error": "Invalid or expired token"}, status=400)
+        return Response({"error": "Invalid or expired token"}, status=400)
 
     user.set_password(new_password)
     user.save(update_fields=["password"])
-    return JsonResponse({"message": "Password reset successful"})
+    return Response({"message": "Password reset successful"})
 
 
 @csrf_exempt
-@require_POST
-@api_login_required
+@extend_schema(tags=["Auth"], request=None, responses={200: MessageSerializer, 401: ErrorSerializer})
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
 def logout_user(request: HttpRequest):
     logout(request)
-    return JsonResponse({"message": "Logged out successfully"})
+    return Response({"message": "Logged out successfully"})
 
 
-@require_GET
-@api_login_required
+@extend_schema(tags=["User"], request=None, responses={200: UserSerializer, 401: ErrorSerializer})
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
 def current_user(request: HttpRequest):
-    return JsonResponse(
+    return Response(
         {
             "id": request.user.id,
             "name": request.user.first_name or request.user.username,
@@ -179,16 +285,22 @@ def current_user(request: HttpRequest):
     )
 
 
-@require_GET
-@api_login_required
+@extend_schema(tags=["Game"], request=None, responses={200: GameStateResponseSerializer, 401: ErrorSerializer})
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
 def game_state(request: HttpRequest):
     game = games.setdefault(request.user.id, ChessGame())
-    return JsonResponse(game.to_state())
+    return Response(game.to_state())
 
 
 @csrf_exempt
-@require_POST
-@api_login_required
+@extend_schema(
+    tags=["Game"],
+    request=MoveRequestSerializer,
+    responses={200: MoveResponseSerializer, 400: MoveResponseSerializer, 401: ErrorSerializer},
+)
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
 def make_move(request: HttpRequest):
     data = _parse_json(request)
     from_square = data.get("from")
@@ -196,19 +308,20 @@ def make_move(request: HttpRequest):
     promotion = data.get("promotion") or "q"
 
     if not from_square or not to_square:
-        return JsonResponse({"success": False, "error": "Missing move coordinates"}, status=400)
+        return Response({"success": False, "error": "Missing move coordinates"}, status=400)
 
     game = games.setdefault(request.user.id, ChessGame())
     if not game.make_move(from_square, to_square, promotion):
-        return JsonResponse({"success": False, "error": "Invalid move"}, status=400)
+        return Response({"success": False, "error": "Invalid move"}, status=400)
 
-    return JsonResponse({"success": True, "state": game.to_state()})
+    return Response({"success": True, "state": game.to_state()})
 
 
 @csrf_exempt
-@require_POST
-@api_login_required
+@extend_schema(tags=["Game"], request=None, responses={200: MoveResponseSerializer, 401: ErrorSerializer})
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
 def reset_game(request: HttpRequest):
     game = games.setdefault(request.user.id, ChessGame())
     game.reset()
-    return JsonResponse({"success": True, "state": game.to_state()})
+    return Response({"success": True, "state": game.to_state()})

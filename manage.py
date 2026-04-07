@@ -8,7 +8,7 @@ def main() -> None:
 
     # Default dev server port to 5000 when none is provided.
     if len(sys.argv) == 2 and sys.argv[1] == "runserver":
-        sys.argv.append("5000")
+        sys.argv.append("8000")
 
     try:
         from django.core.management import execute_from_command_line
