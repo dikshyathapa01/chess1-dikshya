@@ -94,7 +94,13 @@ def login_user(request: HttpRequest):
     email = (data.get("email") or "").strip().lower()
     password = data.get("password") or ""
 
-    user = authenticate(request, username=email, password=password)
+    if not email or not password:
+        return JsonResponse({"error": "Email and password are required"}, status=400)
+
+    user_obj = User.objects.filter(email__iexact=email).first()
+    auth_username = user_obj.username if user_obj else email
+    user = authenticate(request, username=auth_username, password=password)
+
     if not user:
         return JsonResponse({"error": "Invalid credentials"}, status=401)
 

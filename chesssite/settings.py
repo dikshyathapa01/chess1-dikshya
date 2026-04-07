@@ -40,7 +40,7 @@ _load_env_file()
 
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "django-insecure-change-this-secret")
 JWT_SECRET = os.getenv("JWT_SECRET", "secret")
-APP_PORT = int(os.getenv("PORT", "8000"))
+APP_PORT = int(os.getenv("PORT", "5000"))
 DEBUG = True
 ALLOWED_HOSTS = ["*"]
 

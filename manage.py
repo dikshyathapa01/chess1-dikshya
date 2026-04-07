@@ -5,6 +5,11 @@ import sys
 
 def main() -> None:
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", "chesssite.settings")
+
+    # Default dev server port to 5000 when none is provided.
+    if len(sys.argv) == 2 and sys.argv[1] == "runserver":
+        sys.argv.append("5000")
+
     try:
         from django.core.management import execute_from_command_line
     except ImportError as exc:
